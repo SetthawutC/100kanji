@@ -9,17 +9,30 @@ test('every vocabulary word has a verified reading, Thai translation and only el
   const levels = new Map(readData('kanji.json').map(c=>[c.kanji,c.level]))
   const byWord = new Map(words.map(w=>[w.kanji,w]))
   assert.equal(words.length,byWord.size)
+  assert.ok(words.length >= 8500, 'expected expanded common pool >= 8500 words')
   for (const {kanji,level,kana,thai,meanings} of words) {
     assert.match(kanji,/^\p{Script=Han}{1,3}$/u)
     assert.equal(level,Math.min(...[...kanji].map(k=>levels.get(k))))
     assert.match(kana,/^[ぁ-ゖー]+$/u,kanji)
     assert.match(thai,/[ก-ฮ]/,kanji)
+    assert.doesNotMatch(thai,/[A-Za-z\t\r\n]/,kanji)
+    assert.ok(thai.length <= 32, kanji + ': ' + thai)
     assert.ok(meanings.length>0)
+  }
+  for (const level of [4, 3, 2, 1]) {
+    for (const len of [1, 2, 3]) {
+      const count = words.filter(w => w.level === level && w.kanji.length === len).length
+      assert.ok(count >= 100, `N${level} ${len}-kanji cell has only ${count} words`)
+    }
   }
   assert.equal(byWord.get('眼鏡').kana,'めがね')
   assert.equal(byWord.get('冷蔵庫').kana,'れいぞうこ')
   assert.equal(byWord.get('弁護士').thai,'ทนายความ')
   assert.equal(byWord.get('米').kana,'こめ')
+  assert.equal(byWord.get('世界').level, 4)
+  assert.equal(byWord.get('勉強').level, 4)
+  assert.equal(byWord.get('不安').level, 4)
+  assert.equal(byWord.get('不用品').level, 4)
 })
 
 test('only JLPT N4, N3, N2, N1 cards with unique kanji, kana and source meanings enter the deck', () => {
