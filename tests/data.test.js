@@ -33,6 +33,14 @@ test('every vocabulary word has a verified reading, Thai translation and only el
   assert.equal(byWord.get('勉強').level, 4)
   assert.equal(byWord.get('不安').level, 4)
   assert.equal(byWord.get('不用品').level, 4)
+  assert.equal(byWord.get('字').kana, 'じ')
+  assert.equal(byWord.get('家').kana, 'いえ')
+  assert.equal(byWord.get('空').kana, 'そら')
+  assert.equal(byWord.get('風').kana, 'かぜ')
+  assert.equal(byWord.get('文').kana, 'ぶん')
+  assert.equal(byWord.get('画').kana, 'が')
+  assert.equal(byWord.get('力').kana, 'ちから')
+  assert.equal(byWord.get('末弟').kana, 'まってい')
 })
 
 test('only JLPT N4, N3, N2, N1 cards with unique kanji, kana and source meanings enter the deck', () => {
