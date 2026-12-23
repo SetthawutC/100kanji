@@ -9,16 +9,19 @@ test('browse and save the same daily deck without tracking completed words',asyn
   const original = await glyphs.allTextContents()
   expect([1,2,3].map(n=>original.filter(k=>k.length===n).length)).toEqual([25,50,25])
   const dictionary = JSON.parse(readFileSync('src/data/words.json','utf8'))
+  const levelOf = Object.fromEntries(dictionary.map(word=>[word.kanji,word.level]))
+  expect([3,2,1].map(n=>original.filter(k=>levelOf[k]===n).length)).toEqual([35,35,30])
   const fallback = Object.fromEntries(dictionary.map(word=>[word.kanji,word.thai]))
   const cache = existsSync('src/data/gemini.json')
     ? JSON.parse(readFileSync('src/data/gemini.json','utf8')) : {}
   await expect(cards.locator('.meaning')).toHaveText(original.map(word=>cache[word] || fallback[word]))
-  // Simulate a notebook saved by the earlier version of the app.
+  // Simulate a notebook saved by the earlier version of the app (with learned marks and without prefs.mix).
   await page.evaluate(() => {
     const key = 'kanji-day.notebook.v1'
     const notebook = JSON.parse(localStorage.getItem(key))
     const day = Object.values(notebook.days)[0]
     day.learned = day.cards.slice(0, 5)
+    delete notebook.prefs.mix
     localStorage.setItem(key, JSON.stringify(notebook))
   })
   await page.reload()
@@ -27,8 +30,14 @@ test('browse and save the same daily deck without tracking completed words',asyn
   await expect(page.locator('.card.done')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => {
     const notebook = JSON.parse(localStorage.getItem('kanji-day.notebook.v1'))
-    return Object.values(notebook.days).some(day => 'learned' in day)
-  })).toBe(false)
+    return {
+      hasLearned: Object.values(notebook.days).some(day => 'learned' in day),
+      mix: notebook.prefs?.mix
+    }
+  })).toEqual({
+    hasLearned: false,
+    mix: { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 25] }
+  })
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({path:'.cache/desktop.png'})
   await page.getByRole('button',{name:'N3',exact:true}).click()
@@ -38,7 +47,9 @@ test('browse and save the same daily deck without tracking completed words',asyn
   const selected = original.find(k=>k.length===3)
   await page.getByRole('searchbox').fill(selected)
   await expect(cards).toHaveCount(1)
-  await cards.getByRole('button',{name:/บันทึก/}).click()
+  const saveButton = cards.getByRole('button',{name:/บันทึก/})
+  await saveButton.click()
+  await expect(saveButton).toHaveAttribute('aria-pressed','true')
   await page.getByRole('link',{name:'บันทึกไว้'}).click()
   await expect(glyphs).toHaveText(selected)
   await page.getByRole('link',{name:'วันนี้',exact:true}).click()
@@ -83,6 +94,7 @@ test('reroll and next set work on the same date and keep both older sets accessi
   const first = await glyphs.allTextContents()
   await page.getByRole('button',{name:'สุ่มใหม่',exact:true}).click()
   await expect(page.locator('time')).toHaveAttribute('datetime',date)
+  await expect(glyphs).not.toHaveText(first)
   const rerolled = await glyphs.allTextContents()
   expect(new Set([...first,...rerolled]).size).toBe(190)
   await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 1')
@@ -148,8 +160,12 @@ test('mobile list and display preferences stay within the viewport',async ({page
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({path:'.cache/mobile.png'})
   await page.getByLabel('มุมมองรายการ').click()
+  await expect(page.getByLabel('มุมมองรายการ')).toHaveAttribute('aria-pressed','true')
   await page.getByLabel('ตั้งค่า').click()
-  await page.getByRole('dialog').getByText('โรมาจิ',{exact:true}).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByText('โรมาจิ',{exact:true}).click()
+  await expect(dialog.getByRole('switch',{name:/โรมาจิ/})).not.toBeChecked()
   await page.keyboard.press('Escape')
   await page.reload()
   await expect(page.locator('article .romaji')).toHaveCount(0)
@@ -171,4 +187,150 @@ test('grid, date, toolbar and study view fit other screen sizes',async ({page})=
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.locator('.part')).toHaveCount(3)
   await page.screenshot({path:'.cache/detail-mobile.png'})
+})
+
+test('customize JLPT and length mix in settings with validation and immediate reroll',async ({page})=>{
+  const dictionary = JSON.parse(readFileSync('src/data/words.json','utf8'))
+  const levelOf = Object.fromEntries(dictionary.map(word=>[word.kanji,word.level]))
+  const mixCounts = words => ({
+    levels: [3,2,1].map(n=>words.filter(k=>levelOf[k]===n).length),
+    lengths: [1,2,3].map(n=>words.filter(k=>k.length===n).length)
+  })
+
+  await page.goto('/')
+  const glyphs = page.locator('article .glyph')
+  await expect(glyphs).toHaveCount(100)
+  const original = await glyphs.allTextContents()
+
+  await page.getByLabel('ตั้งค่า').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  const n3 = dialog.getByLabel('จำนวนคำ N3')
+  const n2 = dialog.getByLabel('จำนวนคำ N2')
+  const n1 = dialog.getByLabel('จำนวนคำ N1')
+  const len1 = dialog.getByLabel('จำนวนคำคันจิ 1 ตัว')
+  const len2 = dialog.getByLabel('จำนวนคำคันจิ 2 ตัว')
+  const len3 = dialog.getByLabel('จำนวนคำคันจิ 3 ตัว')
+  const levelGroup = dialog.getByRole('group',{name:'ระดับ JLPT'})
+  const lengthGroup = dialog.getByRole('group',{name:'จำนวนคันจิในคำ'})
+  const saveNext = dialog.getByRole('button',{name:'บันทึกไว้ใช้ครั้งถัดไป'})
+  const saveNow = dialog.getByRole('button',{name:'บันทึกและสุ่มชุดใหม่'})
+
+  await expect(n3).toHaveValue('35')
+  await expect(n2).toHaveValue('35')
+  await expect(n1).toHaveValue('30')
+  await expect(len1).toHaveValue('25')
+  await expect(len2).toHaveValue('50')
+  await expect(len3).toHaveValue('25')
+  await expect(levelGroup.locator('.mix-total')).toHaveText('100 / 100')
+  await expect(lengthGroup.locator('.mix-total')).toHaveText('100 / 100')
+  await expect(saveNext).toBeDisabled()
+  await expect(saveNow).toBeEnabled()
+
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({path:'.cache/settings-desktop.png'})
+
+  await page.setViewportSize({width:390,height:844})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.screenshot({path:'.cache/settings-mobile.png'})
+
+  await page.setViewportSize({width:320,height:720})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.setViewportSize({width:1440,height:970})
+
+  await n3.fill('')
+  await expect(dialog).not.toContainText('NaN')
+  await expect(levelGroup.locator('.mix-total')).toHaveText('ขาดอีก 35')
+  await expect(saveNext).toBeDisabled()
+  await expect(saveNow).toBeDisabled()
+
+  await n3.fill('50')
+  await expect(dialog).not.toContainText('NaN')
+  await expect(levelGroup.locator('.mix-total')).toHaveText('เกิน 15')
+  await expect(saveNext).toBeDisabled()
+  await expect(saveNow).toBeDisabled()
+
+  await dialog.getByRole('button',{name:'เพิ่ม N3'}).click()
+  await expect(n3).toHaveValue('55')
+  await dialog.getByRole('button',{name:'เพิ่ม N3'}).click()
+  await expect(n3).toHaveValue('60')
+  await dialog.getByRole('button',{name:'เพิ่ม N2'}).click()
+  await expect(n2).toHaveValue('40')
+  await n1.fill('0')
+  await len1.fill('30')
+  await len2.fill('50')
+  await len3.fill('20')
+  await expect(levelGroup.locator('.mix-total')).toHaveText('100 / 100')
+  await expect(lengthGroup.locator('.mix-total')).toHaveText('100 / 100')
+  await expect(saveNext).toBeEnabled()
+  await expect(saveNow).toBeEnabled()
+
+  await saveNext.click()
+  await expect(dialog).toBeHidden()
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('kanji-day.notebook.v1')).prefs.mix
+  )).toEqual({ levels: { 3: 60, 2: 40, 1: 0 }, lengths: [30, 50, 20] })
+  await expect(glyphs).toHaveText(original)
+
+  await page.getByRole('button',{name:'ชุดถัดไป',exact:true}).click()
+  await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 2')
+  const next = await glyphs.allTextContents()
+  expect(mixCounts(next)).toEqual({ levels: [60,40,0], lengths: [30,50,20] })
+
+  await page.getByLabel('ตั้งค่า').click()
+  await expect(dialog).toBeVisible()
+  await expect(n3).toHaveValue('60')
+  await expect(n2).toHaveValue('40')
+  await expect(n1).toHaveValue('0')
+  await expect(len1).toHaveValue('30')
+  await expect(len2).toHaveValue('50')
+  await expect(len3).toHaveValue('20')
+
+  await dialog.getByRole('button',{name:'ค่าเริ่มต้น'}).click()
+  await expect(n3).toHaveValue('35')
+  await expect(n2).toHaveValue('35')
+  await expect(n1).toHaveValue('30')
+  await expect(len1).toHaveValue('25')
+  await expect(len2).toHaveValue('50')
+  await expect(len3).toHaveValue('25')
+  await expect(levelGroup.locator('.mix-total')).toHaveText('100 / 100')
+  await expect(lengthGroup.locator('.mix-total')).toHaveText('100 / 100')
+
+  await n3.fill('100')
+  await n2.fill('0')
+  await n1.fill('0')
+  await len1.fill('20')
+  await len2.fill('60')
+  await len3.fill('20')
+  await expect(saveNow).toBeEnabled()
+  await saveNow.click()
+  await expect(dialog).toBeHidden()
+  await expect(glyphs).not.toHaveText(next)
+  await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 2')
+  const rerolled = await glyphs.allTextContents()
+  expect(mixCounts(rerolled)).toEqual({ levels: [100,0,0], lengths: [20,60,20] })
+
+  await page.reload()
+  await expect(glyphs).toHaveText(rerolled)
+  await page.getByLabel('ตั้งค่า').click()
+  await expect(dialog).toBeVisible()
+  await expect(n3).toHaveValue('100')
+  await expect(n2).toHaveValue('0')
+  await expect(n1).toHaveValue('0')
+  await expect(len1).toHaveValue('20')
+  await expect(len2).toHaveValue('60')
+  await expect(len3).toHaveValue('20')
+  await expect(dialog.locator('.note')).toContainText('N3 100')
+  await expect(dialog.locator('.note')).toContainText('1 ตัว 20 คำ')
+  await expect(dialog.locator('.note')).toContainText('2 ตัว 60 คำ')
+  await expect(dialog.locator('.note')).toContainText('3 ตัว 20 คำ')
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('link',{name:'ประวัติ'}).click()
+  await expect(page.locator('.day-row')).toHaveCount(3)
+  await page.getByRole('button',{name:/ชุดที่ 2.*ก่อนสุ่มใหม่/}).click()
+  await expect(glyphs).toHaveText(next)
 })

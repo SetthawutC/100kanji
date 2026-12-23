@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
+import { Bookmark, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, X } from 'lucide-react'
 import { translatedCount, vocabularyCount } from './notebook.js'
+import { DEFAULT_MIX, isValidMix } from './study.js'
 
 export function Level({n}) {
   return <span className={'level lvl'+n} title="ระดับของคันจิที่ยากที่สุดในคำ">N{n}</span>
@@ -37,17 +38,126 @@ function Modal({title,close,children}) {
   </dialog>
 }
 
-export function SettingsDialog({prefs,toggle,close}) {
+function clampCount(value) {
+  const n = Number.parseInt(value, 10)
+  if (Number.isNaN(n)) return 0
+  return Math.min(100, Math.max(0, n))
+}
+
+const cloneMix = mix => ({
+  levels: { 3: mix.levels[3], 2: mix.levels[2], 1: mix.levels[1] },
+  lengths: [...mix.lengths]
+})
+
+const sameMix = (a, b) =>
+  [3, 2, 1].every(n => a.levels[n] === b.levels[n]) &&
+  [0, 1, 2].every(i => a.lengths[i] === b.lengths[i])
+
+function sumStatus(total) {
+  if (total === 100) return { text: '100 / 100', valid: true }
+  if (total < 100) return { text: 'ขาดอีก ' + (100 - total), valid: false }
+  return { text: 'เกิน ' + (total - 100), valid: false }
+}
+
+function MixGroup({title, status, rows}) {
+  return <div className="mix-group" role="group" aria-label={title}>
+    <div className="mix-group-head">
+      <h4>{title}</h4>
+      <span className={'mix-total '+(status.valid?'is-valid':'is-invalid')} aria-live="polite">
+        {status.text}
+      </span>
+    </div>
+    {rows.map(row => <div className="mix-row" key={row.key}>
+      <span className={'mix-label'+(row.dot?' '+row.dot:'')}>
+        {row.dot && <i aria-hidden="true"/>}{row.label}
+      </span>
+      <div className="mix-stepper">
+        <button type="button" aria-label={row.decLabel} disabled={row.value<=0}
+          onClick={()=>row.onChange(row.value-5)}>
+          <Minus size={15} aria-hidden="true"/>
+        </button>
+        <input type="number" min="0" max="100" inputMode="numeric"
+          aria-label={row.inputLabel} value={row.value}
+          onChange={e=>row.onChange(e.target.value)}/>
+        <button type="button" aria-label={row.incLabel} disabled={row.value>=100}
+          onClick={()=>row.onChange(row.value+5)}>
+          <Plus size={15} aria-hidden="true"/>
+        </button>
+      </div>
+    </div>)}
+  </div>
+}
+
+export function SettingsDialog({prefs,toggle,saveMix,close}) {
+  const [draft, setDraft] = useState(() => cloneMix(prefs.mix))
+  const levelStatus = sumStatus(draft.levels[3] + draft.levels[2] + draft.levels[1])
+  const lengthStatus = sumStatus(draft.lengths[0] + draft.lengths[1] + draft.lengths[2])
+  const valid = isValidMix(draft)
+  const changed = !sameMix(draft, prefs.mix)
+  const active = prefs.mix
+
+  function setLevelCount(level, value) {
+    setDraft(current => ({ ...current, levels: { ...current.levels, [level]: clampCount(value) } }))
+  }
+  function setLengthCount(index, value) {
+    setDraft(current => {
+      const lengths = [...current.lengths]
+      lengths[index] = clampCount(value)
+      return { ...current, lengths }
+    })
+  }
+  function applyMix(applyNow) {
+    if (!valid) return
+    saveMix(draft, applyNow)
+    close()
+  }
+
   return <Modal title="ตั้งค่าการแสดงผล" close={close}>
     <h2>ตั้งค่าการแสดงผล</h2>
-    <p className="text-slate-600 mb-4">เลือกข้อมูลที่จะแสดงบนการ์ด</p>
+    <p className="text-slate-600 mb-3">เลือกข้อมูลที่จะแสดงบนการ์ด</p>
     {[['kana','ฟุริงานะ','ふりがな'],['romaji','โรมาจิ','furigana'],['thai','คำแปล','ภาษาไทย']].map(([id,label,hint])=>
       <label className="preference flex items-center justify-between" key={id}>
         <span className="flex items-center gap-3"><b>{label}</b><small>{hint}</small></span>
         <input type="checkbox" role="switch" checked={prefs[id]} onChange={()=>toggle(id)}/>
       </label>)}
-    <div className="note mt-5">
-      <p>ชุดละ 100 คำ มีคันจิ 1 ตัว 25 คำ, 2 ตัว 50 คำ และ 3 ตัว 25 คำ</p>
+    <section className="mix-settings" aria-labelledby="mix-settings-heading">
+      <div className="mix-head">
+        <h3 id="mix-settings-heading">ตั้งค่าการสุ่ม (100 คำ)</h3>
+        <button type="button" className="mix-reset" onClick={()=>setDraft(cloneMix(DEFAULT_MIX))}>
+          <RotateCcw size={14} aria-hidden="true"/>ค่าเริ่มต้น
+        </button>
+      </div>
+      <div className="mix-groups">
+        <MixGroup title="ระดับ JLPT" status={levelStatus} rows={[3, 2, 1].map(n => ({
+          key: 'n'+n,
+          label: 'N'+n,
+          dot: 'lvl'+n,
+          value: draft.levels[n],
+          inputLabel: 'จำนวนคำ N'+n,
+          decLabel: 'ลด N'+n,
+          incLabel: 'เพิ่ม N'+n,
+          onChange: v => setLevelCount(n, v)
+        }))}/>
+        <MixGroup title="จำนวนคันจิในคำ" status={lengthStatus} rows={[0, 1, 2].map(i => ({
+          key: 'len'+i,
+          label: (i+1)+' ตัว',
+          value: draft.lengths[i],
+          inputLabel: 'จำนวนคำคันจิ '+(i+1)+' ตัว',
+          decLabel: 'ลดคันจิ '+(i+1)+' ตัว',
+          incLabel: 'เพิ่มคันจิ '+(i+1)+' ตัว',
+          onChange: v => setLengthCount(i, v)
+        }))}/>
+      </div>
+      <div className="mix-actions">
+        <button type="button" className="secondary" disabled={!valid || !changed}
+          onClick={()=>applyMix(false)}>บันทึกไว้ใช้ครั้งถัดไป</button>
+        <button type="button" className="primary" disabled={!valid}
+          onClick={()=>applyMix(true)}>บันทึกและสุ่มชุดใหม่</button>
+      </div>
+    </section>
+    <div className="note mt-4">
+      <p>ชุดละ 100 คำ · N3 {active.levels[3]} / N2 {active.levels[2]} / N1 {active.levels[1]}</p>
+      <p>คันจิ 1 ตัว {active.lengths[0]} คำ, 2 ตัว {active.lengths[1]} คำ และ 3 ตัว {active.lengths[2]} คำ</p>
       <p className="flex gap-1.5 items-center"><RotateCcw size={15}/> คำทบทวนจากชุดก่อนหน้า 10 คำ</p>
       <p>ระดับอิงจากคันจิที่ยากที่สุดในแต่ละคำ</p>
       <p className="mt-2">{translatedCount

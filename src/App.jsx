@@ -194,6 +194,6 @@ export default function App() {
     <footer className="page-width text-center">
       ข้อมูลจาก <a href="https://kanjiapi.dev/">KanjiAPI</a> · JMdict และ KANJIDIC © <a href="https://www.edrdg.org/edrdg/licence.html">EDRDG</a>
     </footer>
-    {settings && <SettingsDialog prefs={book.prefs} toggle={togglePref} close={()=>setSettings(false)}/>}
+    {settings && <SettingsDialog prefs={book.prefs} toggle={togglePref} saveMix={notebook.saveMix} close={()=>setSettings(false)}/>}
   </>
 }
