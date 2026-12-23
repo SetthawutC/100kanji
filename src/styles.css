@@ -318,7 +318,7 @@ rt {font-size:23px;color:var(--color-blue-ink)}
 }
 .card-grid [data-length="2"] .glyph {font-size:min(32cqi,58px)}
 .card-grid [data-length="3"] .glyph {font-size:min(28cqi,51px)}
-.card-grid .reading {display:flex;flex-direction:column;gap:0;margin-top:4px}
+.card-grid .reading {display:flex;flex-direction:column;gap:0;margin-top:4px;text-align:center}
 .card-grid .reading i {display:none}
 .card-grid .reading [lang="ja"] {font-size:min(10.4cqi,18px);line-height:1.5}
 .card-grid .romaji {font-size:min(11cqi,20px);color:#386ca5;line-height:1.2}

@@ -15,6 +15,14 @@ test('browse and save the same daily deck without tracking completed words',asyn
   const cache = existsSync('src/data/gemini.json')
     ? JSON.parse(readFileSync('src/data/gemini.json','utf8')) : {}
   await expect(cards.locator('.meaning')).toHaveText(original.map(word=>cache[word] || fallback[word]))
+  const byChar = new Map(JSON.parse(readFileSync('src/data/kanji.json','utf8')).map(c=>[c.kanji,c]))
+  const dualKanji = original.find(k => k.length === 1 && byChar.get(k)?.on.length && byChar.get(k)?.kun.some(r => !r.includes('-')))
+  expect(dualKanji).toBeTruthy()
+  const dualCard = cards.nth(original.indexOf(dualKanji))
+  await expect(dualCard.locator('.reading [lang="ja"]')).toContainText(', ')
+  await expect(dualCard.locator('.reading .romaji')).toContainText(', ')
+  const compoundKanji = original.find(k => k.length >= 2)
+  await expect(cards.nth(original.indexOf(compoundKanji)).locator('.reading .romaji')).not.toContainText(', ')
   // Simulate a notebook saved by the earlier version of the app (with learned marks and without prefs.mix).
   await page.evaluate(() => {
     const key = 'kanji-day.notebook.v1'

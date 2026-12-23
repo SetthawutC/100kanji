@@ -239,18 +239,32 @@ export function reading(raw) {
 // Only select a preferred reading if it exists in the current source entry.
 const preferOn = new Set('丁丙丹件伊候僕允党兵典冊剤剰功単吉呂哲団園塁塑士壮壱奈妙婦媒嬢孟宗寂対尺尿局属屯峡州希師席帳帽幕幣庁庫弁径徒復性恒房操政敏斎旺是晟更朱朴条枢某案械棋楼槽標権機檀欄武法渓湾炉然犠玄環瓶由甲略異盲瞭禅稚稜稿穣笙算線緯縁缶羅翠聖胡脈脳腸臓荘蛮術覇訳詩財貨賓軍轄釈鉱銃銅陶陸階零霊項頌領齢両')
 
+function cardReadings(kanji, primary, on, kun, rawKun) {
+  if (kanji.length !== 1) return [primary]
+  const standaloneKun = kun.filter((_, i) => !rawKun[i].includes('-'))
+  const isOn = on.some(r => r.kana === primary.kana)
+  const isKun = standaloneKun.some(r => r.kana === primary.kana)
+  let secondary = null
+  if (isKun && !isOn) secondary = on.find(r => r.kana !== primary.kana)
+  else if (isOn && !isKun) secondary = standaloneKun.find(r => r.kana !== primary.kana)
+  else if (isOn && isKun) secondary = on.find(r => r.kana !== primary.kana) ?? standaloneKun.find(r => r.kana !== primary.kana)
+  else if (on.length && standaloneKun.length) secondary = on.find(r => r.kana !== primary.kana)
+  return secondary ? [primary, secondary] : [primary]
+}
+
 export function makeEntry(card, thai) {
   const on = card.on.map(reading)
   const kun = card.kun.map(reading)
   const useKun = kun[0] && !/[.\-]/.test(card.kun[0]) && !preferOn.has(card.kanji)
   const primary = card.kana ? reading(card.kana) : [...kun, ...on].find(r => r.kana === preferred[card.kanji])
     ?? (useKun ? kun[0] : on[0] ?? kun[0])
+  const readings = cardReadings(card.kanji, primary, on, kun, card.kun)
   const okuri = card.kun[kun.indexOf(primary)]?.split('.')[1]?.replace(/-/g, '') || ''
   const search = [
     card.kanji, thai, ...card.meanings, ...card.on, primary.kana, primary.romaji,
     ...[...on, ...kun].flatMap(r => [r.kana, r.romaji])
   ].join(' ').toLowerCase()
-  return {...card, on, kun, primary, okuri, thai, search}
+  return {...card, on, kun, primary, readings, okuri, thai, search}
 }
 
 export function filterCards(cards, level, query) {

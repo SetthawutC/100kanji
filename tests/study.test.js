@@ -242,3 +242,25 @@ test('prefer common readings matching the short Thai gloss, never an unrelated u
   assert.equal(work.primary.kana,'はたらく')
   assert.equal(work.okuri,'く')
 })
+
+test('single-kanji words with both on and kun readings display up to two paired readings', () => {
+  const byChar = new Map(JSON.parse(readFileSync('src/data/kanji.json','utf8')).map(c=>[c.kanji,c]))
+  const words = JSON.parse(readFileSync('src/data/words.json','utf8'))
+  const entryFor = k => {
+    const w = words.find(item => item.kanji === k)
+    return makeEntry({...(byChar.get(k) ?? {on:[],kun:[]}), ...w}, w.thai)
+  }
+  assert.deepEqual(entryFor('猫').readings.map(r=>r.romaji), ['neko', 'byou'])
+  assert.deepEqual(entryFor('任').readings.map(r=>r.romaji), ['nin', 'makaseru'])
+  assert.deepEqual(entryFor('乙').readings.map(r=>r.romaji), ['otsu', 'kinoto'])
+  assert.deepEqual(entryFor('部').readings.map(r=>r.romaji), ['bu'])
+  assert.deepEqual(entryFor('仁').readings.map(r=>r.romaji), ['jin'])
+  assert.deepEqual(entryFor('峠').readings.map(r=>r.romaji), ['touge'])
+  assert.deepEqual(entryFor('眼鏡').readings.map(r=>r.romaji), ['megane'])
+  assert.deepEqual(entryFor('冷蔵庫').readings.map(r=>r.romaji), ['reizouko'])
+  for (const w of words) {
+    const e = makeEntry({...(byChar.get(w.kanji) ?? {on:[],kun:[]}), ...w}, w.thai)
+    assert.ok(e.readings.length >= 1 && e.readings.length <= 2, w.kanji)
+    if (w.kanji.length > 1) assert.equal(e.readings.length, 1, w.kanji)
+  }
+})

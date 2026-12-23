@@ -86,7 +86,7 @@ function KanjiCard({card, prefs, saved, review, open, save}) {
         {review && <span className="review-marker" title="คำทบทวนจากชุดก่อนหน้า"><RotateCcw size={15}/></span>}
       </span>
       <span lang="ja" className="glyph">{card.kanji}</span>
-      {(prefs.kana||prefs.romaji) && <Reading {...card.primary} prefs={prefs}/>}
+      {(prefs.kana||prefs.romaji) && <Reading readings={card.readings} prefs={prefs}/>}
       {prefs.thai && <span className="meaning">{card.thai}</span>}
     </button>
     <BookmarkButton saved={saved} toggle={save} kanji={card.kanji}/>

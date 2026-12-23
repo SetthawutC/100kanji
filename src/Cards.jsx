@@ -14,7 +14,9 @@ export function BookmarkButton({kanji,saved,toggle}) {
   </button>
 }
 
-export function Reading({kana,romaji,prefs}) {
+export function Reading({readings, prefs}) {
+  const kana = readings.map(r => r.kana).join(', ')
+  const romaji = readings.map(r => r.romaji).join(', ')
   return <span className="reading">
     {prefs.kana && <span lang="ja">{kana}</span>}
     {prefs.kana && prefs.romaji && <i aria-hidden="true"/>}
@@ -190,9 +192,9 @@ export function CardDialog({cards, start, bookmarks, toggleBookmark, close}) {
       <div aria-live="polite" key={k} className="card-detail">
         <div className="study-glyph" data-length={k.length} lang="ja">
           <ruby>{k}<rt>{card.okuri ? card.primary.kana.slice(0,-card.okuri.length)
-            : card.primary.kana}</rt></ruby>{card.okuri && <span>{card.okuri}</span>}
+            : card.readings.map(r => r.kana).join(', ')}</rt></ruby>{card.okuri && <span>{card.okuri}</span>}
         </div>
-          <span className="romaji">{card.primary.romaji}</span>
+          <span className="romaji">{card.readings.map(r => r.romaji).join(', ')}</span>
           <h2>{card.thai}</h2>
           {card.parts ? <div className="more-readings">
             {card.parts.map((part,i)=><div className="part" key={i}>
