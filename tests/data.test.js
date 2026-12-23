@@ -22,16 +22,18 @@ test('every vocabulary word has a verified reading, Thai translation and only el
   assert.equal(byWord.get('米').kana,'こめ')
 })
 
-test('only JLPT N3, N2, N1 cards with unique kanji, kana and source meanings enter the deck', () => {
+test('only JLPT N4, N3, N2, N1 cards with unique kanji, kana and source meanings enter the deck', () => {
   const cards = readData('kanji.json')
-  assert.ok(cards.length > 1800)
+  assert.ok(cards.length > 2100)
   assert.equal(new Set(cards.map(c => c.kanji)).size, cards.length)
-  assert.deepEqual([...new Set(cards.map(c => c.level))].sort(), [1, 2, 3])
+  assert.deepEqual([...new Set(cards.map(c => c.level))].sort(), [1, 2, 3, 4])
   for (const c of cards) {
     assert.match(c.kanji, /^\p{Script=Han}$/u)
     assert.ok(c.kun.length || c.on.length)
     assert.ok(c.meanings.length)
   }
+  assert.equal(cards.find(c => c.kanji === '会').level, 4)
+  assert.equal(cards.find(c => c.kanji === '世').level, 4)
   assert.equal(cards.find(c => c.kanji === '猫').level, 3)
   assert.ok(!cards.some(c => c.kanji === '一'))
 })
@@ -39,6 +41,8 @@ test('only JLPT N3, N2, N1 cards with unique kanji, kana and source meanings ent
 test('the local dictionary has a short Thai gloss per kanji even before Gemini setup', () => {
   const thai = readData('thai.json')
   for (const {kanji} of readData('kanji.json')) assert.match(thai[kanji], /[ก-ฮ]/, kanji)
+  assert.match(thai['会'], /[ก-ฮ]/)
+  assert.match(thai['世'], /[ก-ฮ]/)
   assert.equal(thai['猫'], 'แมว')
   assert.equal(thai['桜'], 'ซากุระ')
 })

@@ -14,7 +14,7 @@ const filename = 'kanjiapi_full.json'
 const extracted = unzipSync(archive, {filter: item => item.name === filename})
 const { kanjis, words } = JSON.parse(strFromU8(extracted[filename]))
 const cards = Object.values(kanjis)
-  .filter(k => [1, 2, 3].includes(k.jlpt))
+  .filter(k => [1, 2, 3, 4].includes(k.jlpt))
   .map(({ kanji, jlpt, on_readings, kun_readings, meanings, stroke_count }) => ({
     kanji, level: jlpt, on: on_readings, kun: kun_readings, meanings, strokes: stroke_count
   }))
@@ -63,4 +63,4 @@ await writeFile('src/data/kanji.json', JSON.stringify(cards))
 await writeFile('src/data/words.json', JSON.stringify(vocabulary))
 console.log('KanjiAPI', cards.length, 'characters')
 console.log('Words by length', [1,2,3].map(n=>vocabulary.filter(w=>w.kanji.length===n).length))
-for (const level of [1,2,3]) console.log('N' + level, cards.filter(c => c.level === level).length)
+for (const level of [1,2,3,4]) console.log('N' + level, cards.filter(c => c.level === level).length)
