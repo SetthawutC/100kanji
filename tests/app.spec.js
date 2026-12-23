@@ -10,7 +10,7 @@ test('browse and save the same daily deck without tracking completed words',asyn
   expect([1,2,3].map(n=>original.filter(k=>k.length===n).length)).toEqual([25,50,25])
   const dictionary = JSON.parse(readFileSync('src/data/words.json','utf8'))
   const levelOf = Object.fromEntries(dictionary.map(word=>[word.kanji,word.level]))
-  expect([3,2,1].map(n=>original.filter(k=>levelOf[k]===n).length)).toEqual([35,35,30])
+  expect([4,3,2,1].map(n=>original.filter(k=>levelOf[k]===n).length)).toEqual([15,30,35,20])
   const fallback = Object.fromEntries(dictionary.map(word=>[word.kanji,word.thai]))
   const cache = existsSync('src/data/gemini.json')
     ? JSON.parse(readFileSync('src/data/gemini.json','utf8')) : {}
@@ -23,13 +23,13 @@ test('browse and save the same daily deck without tracking completed words',asyn
   await expect(dualCard.locator('.reading .romaji')).toContainText(', ')
   const compoundKanji = original.find(k => k.length >= 2)
   await expect(cards.nth(original.indexOf(compoundKanji)).locator('.reading .romaji')).not.toContainText(', ')
-  // Simulate a notebook saved by the earlier version of the app (with learned marks and without prefs.mix).
+  // Simulate a notebook saved by the earlier version of the app (with learned marks and legacy 3-level prefs.mix).
   await page.evaluate(() => {
     const key = 'kanji-day.notebook.v1'
     const notebook = JSON.parse(localStorage.getItem(key))
     const day = Object.values(notebook.days)[0]
     day.learned = day.cards.slice(0, 5)
-    delete notebook.prefs.mix
+    notebook.prefs.mix = { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 25] }
     localStorage.setItem(key, JSON.stringify(notebook))
   })
   await page.reload()
@@ -44,13 +44,16 @@ test('browse and save the same daily deck without tracking completed words',asyn
     }
   })).toEqual({
     hasLearned: false,
-    mix: { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 25] }
+    mix: { levels: { 4: 15, 3: 30, 2: 35, 1: 20 }, lengths: [25, 50, 25] }
   })
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({path:'.cache/desktop.png'})
+  await page.getByRole('button',{name:'N4',exact:true}).click()
+  await expect(cards).toHaveCount(15)
+  await expect(cards.first()).toContainText('N4')
   await page.getByRole('button',{name:'N3',exact:true}).click()
+  await expect(cards).toHaveCount(30)
   await expect(cards.first()).toContainText('N3')
-  expect(await cards.count()).toBeLessThan(100)
   await page.getByRole('button',{name:/ทั้งหมด/}).click()
   const selected = original.find(k=>k.length===3)
   await page.getByRole('searchbox').fill(selected)
@@ -201,7 +204,7 @@ test('customize JLPT and length mix in settings with validation and immediate re
   const dictionary = JSON.parse(readFileSync('src/data/words.json','utf8'))
   const levelOf = Object.fromEntries(dictionary.map(word=>[word.kanji,word.level]))
   const mixCounts = words => ({
-    levels: [3,2,1].map(n=>words.filter(k=>levelOf[k]===n).length),
+    levels: [4,3,2,1].map(n=>words.filter(k=>levelOf[k]===n).length),
     lengths: [1,2,3].map(n=>words.filter(k=>k.length===n).length)
   })
 
@@ -214,6 +217,7 @@ test('customize JLPT and length mix in settings with validation and immediate re
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
 
+  const n4 = dialog.getByLabel('จำนวนคำ N4')
   const n3 = dialog.getByLabel('จำนวนคำ N3')
   const n2 = dialog.getByLabel('จำนวนคำ N2')
   const n1 = dialog.getByLabel('จำนวนคำ N1')
@@ -225,14 +229,17 @@ test('customize JLPT and length mix in settings with validation and immediate re
   const saveNext = dialog.getByRole('button',{name:'บันทึกไว้ใช้ครั้งถัดไป'})
   const saveNow = dialog.getByRole('button',{name:'บันทึกและสุ่มชุดใหม่'})
 
-  await expect(n3).toHaveValue('35')
+  await expect(n4).toHaveValue('15')
+  await expect(n3).toHaveValue('30')
   await expect(n2).toHaveValue('35')
-  await expect(n1).toHaveValue('30')
+  await expect(n1).toHaveValue('20')
   await expect(len1).toHaveValue('25')
   await expect(len2).toHaveValue('50')
   await expect(len3).toHaveValue('25')
   await expect(levelGroup.locator('.mix-total')).toHaveText('100 / 100')
   await expect(lengthGroup.locator('.mix-total')).toHaveText('100 / 100')
+  await expect(dialog.locator('.note')).toContainText('N4 15 / N3 30 / N2 35 / N1 20')
+  await expect(dialog.locator('.note')).toContainText('คำแปลไทยพร้อมใช้งานครบ')
   await expect(saveNext).toBeDisabled()
   await expect(saveNow).toBeEnabled()
 
@@ -249,22 +256,22 @@ test('customize JLPT and length mix in settings with validation and immediate re
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.setViewportSize({width:1440,height:970})
 
-  await n3.fill('')
+  await n4.fill('')
   await expect(dialog).not.toContainText('NaN')
-  await expect(levelGroup.locator('.mix-total')).toHaveText('ขาดอีก 35')
+  await expect(levelGroup.locator('.mix-total')).toHaveText('ขาดอีก 15')
   await expect(saveNext).toBeDisabled()
   await expect(saveNow).toBeDisabled()
 
-  await n3.fill('50')
+  await n4.fill('30')
   await expect(dialog).not.toContainText('NaN')
   await expect(levelGroup.locator('.mix-total')).toHaveText('เกิน 15')
   await expect(saveNext).toBeDisabled()
   await expect(saveNow).toBeDisabled()
 
+  await dialog.getByRole('button',{name:'ลด N4'}).click()
+  await expect(n4).toHaveValue('25')
   await dialog.getByRole('button',{name:'เพิ่ม N3'}).click()
-  await expect(n3).toHaveValue('55')
-  await dialog.getByRole('button',{name:'เพิ่ม N3'}).click()
-  await expect(n3).toHaveValue('60')
+  await expect(n3).toHaveValue('35')
   await dialog.getByRole('button',{name:'เพิ่ม N2'}).click()
   await expect(n2).toHaveValue('40')
   await n1.fill('0')
@@ -280,17 +287,18 @@ test('customize JLPT and length mix in settings with validation and immediate re
   await expect(dialog).toBeHidden()
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(localStorage.getItem('kanji-day.notebook.v1')).prefs.mix
-  )).toEqual({ levels: { 3: 60, 2: 40, 1: 0 }, lengths: [30, 50, 20] })
+  )).toEqual({ levels: { 4: 25, 3: 35, 2: 40, 1: 0 }, lengths: [30, 50, 20] })
   await expect(glyphs).toHaveText(original)
 
   await page.getByRole('button',{name:'ชุดถัดไป',exact:true}).click()
   await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 2')
   const next = await glyphs.allTextContents()
-  expect(mixCounts(next)).toEqual({ levels: [60,40,0], lengths: [30,50,20] })
+  expect(mixCounts(next)).toEqual({ levels: [25,35,40,0], lengths: [30,50,20] })
 
   await page.getByLabel('ตั้งค่า').click()
   await expect(dialog).toBeVisible()
-  await expect(n3).toHaveValue('60')
+  await expect(n4).toHaveValue('25')
+  await expect(n3).toHaveValue('35')
   await expect(n2).toHaveValue('40')
   await expect(n1).toHaveValue('0')
   await expect(len1).toHaveValue('30')
@@ -298,16 +306,18 @@ test('customize JLPT and length mix in settings with validation and immediate re
   await expect(len3).toHaveValue('20')
 
   await dialog.getByRole('button',{name:'ค่าเริ่มต้น'}).click()
-  await expect(n3).toHaveValue('35')
+  await expect(n4).toHaveValue('15')
+  await expect(n3).toHaveValue('30')
   await expect(n2).toHaveValue('35')
-  await expect(n1).toHaveValue('30')
+  await expect(n1).toHaveValue('20')
   await expect(len1).toHaveValue('25')
   await expect(len2).toHaveValue('50')
   await expect(len3).toHaveValue('25')
   await expect(levelGroup.locator('.mix-total')).toHaveText('100 / 100')
   await expect(lengthGroup.locator('.mix-total')).toHaveText('100 / 100')
 
-  await n3.fill('100')
+  await n4.fill('100')
+  await n3.fill('0')
   await n2.fill('0')
   await n1.fill('0')
   await len1.fill('20')
@@ -319,19 +329,20 @@ test('customize JLPT and length mix in settings with validation and immediate re
   await expect(glyphs).not.toHaveText(next)
   await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 2')
   const rerolled = await glyphs.allTextContents()
-  expect(mixCounts(rerolled)).toEqual({ levels: [100,0,0], lengths: [20,60,20] })
+  expect(mixCounts(rerolled)).toEqual({ levels: [100,0,0,0], lengths: [20,60,20] })
 
   await page.reload()
   await expect(glyphs).toHaveText(rerolled)
   await page.getByLabel('ตั้งค่า').click()
   await expect(dialog).toBeVisible()
-  await expect(n3).toHaveValue('100')
+  await expect(n4).toHaveValue('100')
+  await expect(n3).toHaveValue('0')
   await expect(n2).toHaveValue('0')
   await expect(n1).toHaveValue('0')
   await expect(len1).toHaveValue('20')
   await expect(len2).toHaveValue('60')
   await expect(len3).toHaveValue('20')
-  await expect(dialog.locator('.note')).toContainText('N3 100')
+  await expect(dialog.locator('.note')).toContainText('N4 100')
   await expect(dialog.locator('.note')).toContainText('1 ตัว 20 คำ')
   await expect(dialog.locator('.note')).toContainText('2 ตัว 60 คำ')
   await expect(dialog.locator('.note')).toContainText('3 ตัว 20 คำ')

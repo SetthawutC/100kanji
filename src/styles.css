@@ -77,6 +77,7 @@ h1,h2 {font-family:var(--font-hand);font-weight:700}
 .banner-actions .secondary:hover {background:#dceeff}
 .toolbar {margin:26px 0 19px;gap:16px}
 .filters {gap:10px}
+.lvl4 {--tint:#fff3d6;--text:#9a5b00;--dot:#f5a623}
 .lvl3 {--tint:#def8ed;--text:#087655;--dot:#25b78b}
 .lvl2 {--tint:#deefff;--text:#1a65be;--dot:#4699f9}
 .lvl1 {--tint:#f0e6ff;--text:#8147bc;--dot:#ac75ed}
@@ -202,7 +203,7 @@ rt {font-size:23px;color:var(--color-blue-ink)}
   .banner h1 {font-size:42px}
   .scene {width:70%;object-fit:cover;object-position:75% center}
   .filters {gap:6px}
-  .filter {padding:0 14px}
+  .filter {padding:0 12px}
   .search-field input {width:135px}
   .brand {font-size:25px;gap:7px}
   .brand img {width:45px}
@@ -254,8 +255,8 @@ rt {font-size:23px;color:var(--color-blue-ink)}
   .start {padding:0 8px;min-height:40px;font-size:14px;gap:5px;border-radius:12px}
   .start svg {width:18px}
   .toolbar {margin:17px 0 13px}
-  .filters {gap:7px;width:100%;justify-content:space-between}
-  .filter {padding:0 12px;gap:6px;height:39px;font-size:15px;flex-grow:1}
+  .filters {gap:6px;width:100%;justify-content:space-between;flex-wrap:wrap}
+  .filter {padding:0 9px;gap:5px;height:39px;font-size:14.5px;flex-grow:1}
   .filter span {font-size:13px;padding:0 5px}
   .filter i {width:7px;height:7px}
   .search-field {min-width:0}
@@ -296,7 +297,7 @@ rt {font-size:23px;color:var(--color-blue-ink)}
 @media(max-width:365px){
   .page-width {width:calc(100% - 22px)}
   .brand {font-size:21px}
-  .filter {padding:0 7px}
+  .filter {padding:0 6px;gap:4px;font-size:13.5px;height:37px}
   .filters {gap:4px}
   .scene {width:58%;object-position:85% center}
   .banner h1 {font-size:30px}

@@ -58,7 +58,7 @@ function DailyBanner({day, daily, start, changeSet}) {
 function Toolbar({size,level,setLevel,query,setQuery,list,changeView}) {
   return <div className="toolbar flex items-center justify-between">
     <div role="group" aria-label="ระดับ JLPT" className="filters flex items-center">
-      {[0,3,2,1].map(n => <button key={n} className={'filter lvl'+n}
+      {[0,4,3,2,1].map(n => <button key={n} className={'filter lvl'+n}
         aria-pressed={level===n} onClick={()=>setLevel(n)}>
         {n ? <><i/>{'N'+n}</> : <>ทั้งหมด <span>{size}</span></>}
       </button>)}

@@ -47,12 +47,12 @@ function clampCount(value) {
 }
 
 const cloneMix = mix => ({
-  levels: { 3: mix.levels[3], 2: mix.levels[2], 1: mix.levels[1] },
+  levels: { 4: mix.levels[4], 3: mix.levels[3], 2: mix.levels[2], 1: mix.levels[1] },
   lengths: [...mix.lengths]
 })
 
 const sameMix = (a, b) =>
-  [3, 2, 1].every(n => a.levels[n] === b.levels[n]) &&
+  [4, 3, 2, 1].every(n => a.levels[n] === b.levels[n]) &&
   [0, 1, 2].every(i => a.lengths[i] === b.lengths[i])
 
 function sumStatus(total) {
@@ -92,7 +92,7 @@ function MixGroup({title, status, rows}) {
 
 export function SettingsDialog({prefs,toggle,saveMix,close}) {
   const [draft, setDraft] = useState(() => cloneMix(prefs.mix))
-  const levelStatus = sumStatus(draft.levels[3] + draft.levels[2] + draft.levels[1])
+  const levelStatus = sumStatus(draft.levels[4] + draft.levels[3] + draft.levels[2] + draft.levels[1])
   const lengthStatus = sumStatus(draft.lengths[0] + draft.lengths[1] + draft.lengths[2])
   const valid = isValidMix(draft)
   const changed = !sameMix(draft, prefs.mix)
@@ -130,7 +130,7 @@ export function SettingsDialog({prefs,toggle,saveMix,close}) {
         </button>
       </div>
       <div className="mix-groups">
-        <MixGroup title="ระดับ JLPT" status={levelStatus} rows={[3, 2, 1].map(n => ({
+        <MixGroup title="ระดับ JLPT" status={levelStatus} rows={[4, 3, 2, 1].map(n => ({
           key: 'n'+n,
           label: 'N'+n,
           dot: 'lvl'+n,
@@ -158,13 +158,13 @@ export function SettingsDialog({prefs,toggle,saveMix,close}) {
       </div>
     </section>
     <div className="note mt-4">
-      <p>ชุดละ 100 คำ · N3 {active.levels[3]} / N2 {active.levels[2]} / N1 {active.levels[1]}</p>
+      <p>ชุดละ 100 คำ · N4 {active.levels[4]} / N3 {active.levels[3]} / N2 {active.levels[2]} / N1 {active.levels[1]}</p>
       <p>คันจิ 1 ตัว {active.lengths[0]} คำ, 2 ตัว {active.lengths[1]} คำ และ 3 ตัว {active.lengths[2]} คำ</p>
       <p className="flex gap-1.5 items-center"><RotateCcw size={15}/> คำทบทวนจากชุดก่อนหน้า 10 คำ</p>
       <p>ระดับอิงจากคันจิที่ยากที่สุดในแต่ละคำ</p>
       <p className="mt-2">{translatedCount
         ? 'คำแปลจาก Gemini '+translatedCount.toLocaleString('th-TH')+' / '+vocabularyCount.toLocaleString('th-TH')+' คำ'
-        : 'กำลังใช้คำแปลไทยที่มาพร้อมแอป'}</p>
+        : 'คำแปลไทยพร้อมใช้งานครบ '+vocabularyCount.toLocaleString('th-TH')+' คำ'}</p>
       <p>ประวัติและที่คั่นเก็บไว้ในเบราว์เซอร์นี้</p>
     </div>
   </Modal>
