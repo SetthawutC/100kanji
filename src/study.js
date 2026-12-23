@@ -1,7 +1,34 @@
 import { toHiragana, toRomaji } from 'wanakana'
 import preferred from './data/preferred.json' with { type: 'json' }
 
-export const DAILY_MIX = [25,50,25]
+export const DEFAULT_MIX = { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 25] }
+export const DAILY_MIX = DEFAULT_MIX.lengths
+
+const LEVELS = [3, 2, 1]
+const isPercent = value => Number.isInteger(value) && value >= 0
+
+export function isValidMix(mix) {
+  if (!mix || typeof mix !== 'object') return false
+  const { levels, lengths } = mix
+  if (!levels || typeof levels !== 'object' || Array.isArray(levels)) return false
+  if (!Array.isArray(lengths) || lengths.length !== 3) return false
+  const levelValues = LEVELS.map(level => levels[level])
+  if (!levelValues.every(isPercent) || ![0, 1, 2].every(i => isPercent(lengths[i]))) return false
+  return levelValues.reduce((sum, n) => sum + n, 0) === 100
+    && lengths.reduce((sum, n) => sum + n, 0) === 100
+}
+
+export function normalizeMix(mix) {
+  const source = isValidMix(mix) ? mix : DEFAULT_MIX
+  return {
+    levels: {
+      3: source.levels[3] || 0,
+      2: source.levels[2] || 0,
+      1: source.levels[1] || 0
+    },
+    lengths: source.lengths.map(n => n || 0)
+  }
+}
 
 export function dayKey(date = new Date()) {
   const two = n => String(n).padStart(2,'0')
@@ -33,7 +60,59 @@ export function decksForDay(day) {
   return [...archive, current]
 }
 
-function drawSet(state, pool) {
+function allocateGrid(levels, lengths) {
+  const L = LEVELS.map(level => levels[level])
+  const C = lengths
+  const grid = Array.from({ length: 3 }, () => [0, 0, 0])
+  const rem = Array.from({ length: 3 }, () => [0, 0, 0])
+  const r = [...L]
+  const c = [...C]
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const product = L[i] * C[j]
+      rem[i][j] = product % 100
+      const base = (product - rem[i][j]) / 100
+      grid[i][j] = base
+      r[i] -= base
+      c[j] -= base
+    }
+  }
+  while (r.some(v => v > 0) || c.some(v => v > 0)) {
+    let best = -1
+    let tied = []
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        if (r[i] > 0 && c[j] > 0) {
+          if (rem[i][j] > best) {
+            best = rem[i][j]
+            tied = [[i, j]]
+          } else if (rem[i][j] === best) {
+            tied.push([i, j])
+          }
+        }
+      }
+    }
+    const [i, j] = tied[randomIndex(tied.length)]
+    grid[i][j]++
+    r[i]--
+    c[j]--
+  }
+  return grid
+}
+
+function drawSet(state, pool, mix = DEFAULT_MIX) {
+  const activeMix = normalizeMix(mix)
+  const grid = allocateGrid(activeMix.levels, activeMix.lengths)
+  const buckets = Array.from({ length: 3 }, () => [[], [], []])
+  const cellOf = new Map()
+  for (const word of pool) {
+    const i = LEVELS.indexOf(word.level)
+    const j = word.kanji.length - 1
+    if (i < 0 || j < 0 || j > 2) continue
+    buckets[i][j].push(word.kanji)
+    cellOf.set(word.kanji, [i, j])
+  }
+
   const history = Object.values(state.days ?? {})
     .flatMap(decksForDay)
     .filter(deck => deck.reviews)
@@ -42,55 +121,107 @@ function drawSet(state, pool) {
   const yesterday = new Set(last?.cards)
   const recent = new Set(history.slice(-21).flatMap(d=>d.cards))
   const seen = new Set(last ? state.seen : [])
+
+  const revCount = Array.from({ length: 3 }, () => [0, 0, 0])
   const reviews = []
-  const fresh = []
-  // Alternate the odd review between lengths 1 and 3. With 700/1400/700
-  // words the first 31 sets use the entire pool exactly once as new words.
-  const priorSingles = last?.reviews.filter(k=>k.length===1).length
-  const singles = priorSingles ? 5 - priorSingles : 2 + randomIndex(2)
-  const reviewMix = last ? [singles,5,5-singles] : [0,0,0]
-  for (const [i,total] of DAILY_MIX.entries()) {
-    const length = i+1
-    const group = pool.filter(k=>k.length===length)
-    const reviewCount = reviewMix[i]
-    const candidates = group.filter(k=>yesterday.has(k) && !last.reviews.includes(k))
-    reviews.push(...sample(candidates,reviewCount))
-    const quota = total - reviewCount
-    const unused = group.filter(k=>!seen.has(k) && !recent.has(k))
-    const picked = sample(unused,Math.min(quota,unused.length))
-    if (picked.length < quota) {
-      // Start a new cycle only after the last available word of this length.
-      for (const k of group) seen.delete(k)
-      const eligible = group.filter(k=>!yesterday.has(k) && !picked.includes(k))
-      const older = eligible.filter(k=>!recent.has(k))
-      const remainder = quota - picked.length
-      const refill = sample(older.length>=remainder ? older : eligible,remainder)
-      fresh.push(...refill)
-      refill.forEach(k=>seen.add(k))
-    } else {
-      picked.forEach(k=>seen.add(k))
+  if (last) {
+    const lastReviews = new Set(last.reviews)
+    const cand = Array.from({ length: 3 }, () => [[], [], []])
+    for (const k of yesterday) {
+      if (lastReviews.has(k)) continue
+      const cell = cellOf.get(k)
+      if (!cell) continue
+      cand[cell[0]][cell[1]].push(k)
     }
-    fresh.push(...picked)
+    for (let slot = 0; slot < 10; slot++) {
+      const eligible = []
+      let totalWeight = 0
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (revCount[i][j] < Math.min(cand[i][j].length, grid[i][j])) {
+            const weight = grid[i][j] - revCount[i][j]
+            eligible.push([i, j, weight])
+            totalWeight += weight
+          }
+        }
+      }
+      if (!totalWeight) break
+      let pick = randomIndex(totalWeight)
+      for (const [i, j, weight] of eligible) {
+        if (pick < weight) {
+          revCount[i][j]++
+          break
+        }
+        pick -= weight
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        if (revCount[i][j] > 0) {
+          reviews.push(...sample(cand[i][j], revCount[i][j]))
+        }
+      }
+    }
   }
-  const cards = sample([...fresh,...reviews],fresh.length+reviews.length)
+
+  const used = new Set(reviews)
+  const fresh = []
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const quota = grid[i][j] - revCount[i][j]
+      if (quota <= 0) continue
+      const group = buckets[i][j]
+      const picked = []
+      const pickFrom = candidates => {
+        const need = quota - picked.length
+        if (need <= 0 || !candidates.length) return
+        picked.push(...sample(candidates, Math.min(need, candidates.length)))
+      }
+      pickFrom(group.filter(k => !seen.has(k) && !recent.has(k) && !yesterday.has(k)))
+      if (picked.length < quota) {
+        // Start a new cycle for this cell only after exhausting unseen words.
+        for (const k of group) seen.delete(k)
+        const chosen = new Set([...used, ...picked])
+        pickFrom(group.filter(k => !chosen.has(k) && !yesterday.has(k) && !recent.has(k)))
+      }
+      if (picked.length < quota) {
+        const chosen = new Set([...used, ...picked])
+        pickFrom(group.filter(k => !chosen.has(k) && !yesterday.has(k)))
+      }
+      if (picked.length < quota) {
+        const chosen = new Set([...used, ...picked])
+        pickFrom(group.filter(k => !chosen.has(k)))
+      }
+      if (picked.length < quota) {
+        throw new Error('Insufficient vocabulary for the daily mix')
+      }
+      for (const k of picked) {
+        seen.add(k)
+        used.add(k)
+        fresh.push(k)
+      }
+    }
+  }
+
+  const cards = sample([...fresh, ...reviews], 100)
   const order = (last?.order ?? 0) + 1
-  return {seen:[...seen], deck:{cards,reviews,order}}
+  return { seen: [...seen], deck: { cards, reviews, order } }
 }
 
-export function withDay(state, day, pool) {
+export function withDay(state, day, pool, mix = DEFAULT_MIX) {
   if (state.days?.[day]?.reviews) return state
-  const {seen, deck} = drawSet(state,pool)
+  const {seen, deck} = drawSet(state,pool,mix)
   return {...state, seen, days:{...state.days,[day]:{...deck, number:1}}}
 }
 
-export function newSet(state, day, pool, action) {
+export function newSet(state, day, pool, action, mix = DEFAULT_MIX) {
   const current = state.days?.[day]
-  if (!current?.reviews) return withDay(state,day,pool)
+  if (!current?.reviews) return withDay(state,day,pool,mix)
 
   const {archive = [], ...previous} = current
   const number = previous.number ?? 1
   const replaced = action === 'reroll'
-  const {seen, deck} = drawSet(state,pool)
+  const {seen, deck} = drawSet(state,pool,mix)
   const daySets = {
     ...deck,
     number: replaced ? number : number + 1,

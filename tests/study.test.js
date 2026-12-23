@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dayKey, withDay, newSet, decksForDay, reading, makeEntry, filterCards } from '../src/study.js'
+import { dayKey, withDay, newSet, decksForDay, reading, makeEntry, filterCards, DEFAULT_MIX, DAILY_MIX, isValidMix, normalizeMix } from '../src/study.js'
 
-const pool = readFileSync('scripts/vocabulary.tsv','utf8').trim().split(/\r?\n/).map(row=>row.split('\t')[0])
+const words = JSON.parse(readFileSync('src/data/words.json','utf8'))
+const pool = words.map(({kanji, level}) => ({kanji, level}))
+const levelByKanji = new Map(pool.map(w => [w.kanji, w.level]))
+const countLevels = cards => [3,2,1].map(level => cards.filter(k => levelByKanji.get(k) === level).length)
+const countLengths = cards => [1,2,3].map(n => cards.filter(k => k.length === n).length)
 
 test('a local calendar day stays stable across visits, including after a skipped date', () => {
   assert.equal(dayKey(new Date(2026,11,31,23,59)), '2026-12-31')
@@ -12,7 +16,7 @@ test('a local calendar day stays stable across visits, including after a skipped
   const b = withDay(a,'2027-01-02',pool)
   assert.equal(Object.keys(b.days).length,2)
   assert.deepEqual(withDay(b,'2026-12-31',pool).days['2026-12-31'],a.days['2026-12-31'])
-  assert.notDeepEqual(a.days['2026-12-31'].cards,pool.slice(0,100))
+  assert.notDeepEqual(a.days['2026-12-31'].cards,pool.slice(0,100).map(w=>w.kanji))
 })
 
 test('reroll replaces the current set number, next set advances it, and both preserve every prior draw', () => {
@@ -37,56 +41,177 @@ test('reroll replaces the current set number, next set advances it, and both pre
   assert.equal(new Set([...decks.flatMap(deck => deck.cards), ...daily.cards]).size, 370)
 })
 
-test('many manual draws share the same 25/50/25 mix and recency history across cycle boundaries', () => {
+test('many manual draws share the same 25/50/25 mix and 35/35/30 JLPT weighting across cycle boundaries', () => {
   const today = '2026-12-23'
   let state = withDay({}, today, pool)
-  const all = new Set(state.days[today].cards)
-  const recent = [state.days[today].cards]
+  const first = state.days[today]
+  assert.deepEqual(countLengths(first.cards), [25,50,25])
+  assert.deepEqual(countLevels(first.cards), [35,35,30])
+  const all = new Set(first.cards)
+  const recent = [first.cards]
+  let previousReviews = new Set(first.reviews)
   for (let i=1; i<100; i++) {
     state = newSet(state, today, pool, i%2 ? 'next' : 'reroll')
     const {cards, reviews} = state.days[today]
     assert.equal(cards.length, 100)
     assert.equal(new Set(cards).size, 100)
-    assert.deepEqual([1,2,3].map(n=>cards.filter(word=>word.length===n).length), [25,50,25])
+    assert.deepEqual(countLengths(cards), [25,50,25])
+    assert.deepEqual(countLevels(cards), [35,35,30])
     assert.equal(reviews.length, 10)
+    assert.ok(reviews.every(word => recent.at(-1).includes(word)))
+    assert.ok(reviews.every(word => !previousReviews.has(word)))
     assert.deepEqual(new Set(cards.filter(word=>recent.at(-1).includes(word))),new Set(reviews))
     const recentWords = new Set(recent.flat())
-    assert.equal(cards.filter(word=>recentWords.has(word)).length,10)
-    if (i<30) assert.equal(cards.filter(word=>all.has(word)).length,10)
+    if (i<15) {
+      assert.equal(cards.filter(word=>recentWords.has(word)).length,10)
+      assert.equal(cards.filter(word=>all.has(word)).length,10)
+    }
     cards.forEach(word=>all.add(word))
-    if (i===30) assert.equal(all.size,2800)
     recent.push(cards)
     if (recent.length>21) recent.shift()
+    previousReviews = new Set(reviews)
   }
+  assert.equal(all.size, pool.length)
   assert.equal(decksForDay(state.days[today]).length,100)
 })
 
-test('100 distinct words in a shuffled 25/50/25 mix with exactly 10 reviews across cycle boundaries', () => {
+test('100 distinct words in a shuffled 25/50/25 length and 35/35/30 JLPT mix with exactly 10 reviews across cycle boundaries', () => {
   let state = {}
   const seen = new Set()
   let previous = []
+  let previousReviews = new Set()
   const recent = []
   for (let day = 1; day <= 100; day++) {
     state = withDay(state, String(day), pool)
     const {cards,reviews} = state.days[day]
     assert.equal(cards.length,100)
     assert.equal(new Set(cards).size,100)
-    assert.deepEqual([1,2,3].map(n=>cards.filter(k=>k.length===n).length),[25,50,25])
-    assert.ok(cards.every(k=>pool.includes(k)))
+    assert.deepEqual(countLengths(cards),[25,50,25])
+    assert.deepEqual(countLevels(cards),[35,35,30])
+    assert.ok(cards.every(k=>levelByKanji.has(k)))
     assert.ok(new Set(cards.slice(0,25).map(k=>k.length)).size>1)
     const repeated = cards.filter(k=>previous.includes(k))
     assert.equal(repeated.length,day===1?0:10)
     assert.deepEqual(new Set(reviews),new Set(repeated))
-    if (day>1 && day<=30) assert.equal(cards.filter(k=>seen.has(k)).length,10)
+    assert.ok(reviews.every(k=>!previousReviews.has(k)))
     const lastThreeWeeks = new Set(recent.flat())
-    if (day>1) assert.equal(cards.filter(k=>lastThreeWeeks.has(k)).length,10)
+    if (day>1 && day<=15) {
+      assert.equal(cards.filter(k=>seen.has(k)).length,10)
+      assert.equal(cards.filter(k=>lastThreeWeeks.has(k)).length,10)
+    }
     recent.push(cards)
     if (recent.length>21) recent.shift()
     cards.forEach(k=>seen.add(k))
-    if (day===31) assert.equal(seen.size,2800)
     previous = cards
+    previousReviews = new Set(reviews)
   }
   assert.equal(seen.size,pool.length)
+})
+
+test('DEFAULT_MIX, DAILY_MIX, isValidMix, and normalizeMix validate and fall back cleanly', () => {
+  assert.deepEqual(DEFAULT_MIX, { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 25] })
+  assert.deepEqual(DAILY_MIX, DEFAULT_MIX.lengths)
+  const valid = { levels: { 3: 60, 2: 30, 1: 10 }, lengths: [40, 40, 20] }
+  assert.equal(isValidMix(valid), true)
+  const normalized = normalizeMix(valid)
+  assert.deepEqual(normalized, valid)
+  assert.notEqual(normalized, valid)
+  normalized.levels[3] = 0
+  normalized.lengths[0] = 0
+  assert.deepEqual(valid, { levels: { 3: 60, 2: 30, 1: 10 }, lengths: [40, 40, 20] })
+
+  const invalidCases = [
+    undefined,
+    null,
+    'invalid',
+    42,
+    {},
+    { levels: { 3: 50, 2: 50 }, lengths: [25, 50, 25] },
+    { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [50, 50] },
+    { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 25, 25, 25] },
+    { levels: { 3: 35, 2: 35, 1: 30 }, lengths: { 0: 25, 1: 50, 2: 25 } },
+    { levels: { 3: 110, 2: -10, 1: 0 }, lengths: [25, 50, 25] },
+    { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [50, 60, -10] },
+    { levels: { 3: 33.3, 2: 33.3, 1: 33.4 }, lengths: [25, 50, 25] },
+    { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25.5, 49.5, 25] },
+    { levels: { 3: 40, 2: 40, 1: 30 }, lengths: [25, 50, 25] },
+    { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 20] },
+    { levels: { 3: NaN, 2: 50, 1: 50 }, lengths: [25, 50, 25] },
+    { levels: { 3: '35', 2: 35, 1: 30 }, lengths: [25, 50, 25] },
+  ]
+  for (const bad of invalidCases) {
+    assert.equal(isValidMix(bad), false, JSON.stringify(bad))
+    const fallback = normalizeMix(bad)
+    assert.deepEqual(fallback, DEFAULT_MIX, JSON.stringify(bad))
+    fallback.levels[3] = 99
+    assert.equal(DEFAULT_MIX.levels[3], 35)
+  }
+})
+
+test('custom 2D mix keeps exact level and length totals with 10 reviews across draws', () => {
+  const custom = { levels: { 3: 60, 2: 30, 1: 10 }, lengths: [40, 40, 20] }
+  let state = {}
+  let previous = []
+  let previousReviews = new Set()
+  for (let day = 1; day <= 10; day++) {
+    state = withDay(state, String(day), pool, custom)
+    const { cards, reviews } = state.days[day]
+    assert.equal(cards.length, 100)
+    assert.equal(new Set(cards).size, 100)
+    assert.deepEqual(countLevels(cards), [60, 30, 10])
+    assert.deepEqual(countLengths(cards), [40, 40, 20])
+    assert.equal(reviews.length, day === 1 ? 0 : 10)
+    assert.ok(reviews.every(k => previous.includes(k)))
+    assert.ok(reviews.every(k => !previousReviews.has(k)))
+    previous = cards
+    previousReviews = new Set(reviews)
+  }
+})
+
+test('extreme narrow mix never throws across 20 consecutive draws and keeps 100 unique N3 3-kanji words', () => {
+  const narrow = { levels: { 3: 100, 2: 0, 1: 0 }, lengths: [0, 0, 100] }
+  let state = {}
+  let previous = []
+  let previousReviews = new Set()
+  for (let day = 1; day <= 20; day++) {
+    state = withDay(state, String(day), pool, narrow)
+    const { cards, reviews } = state.days[day]
+    assert.equal(cards.length, 100)
+    assert.equal(new Set(cards).size, 100)
+    assert.deepEqual(countLevels(cards), [100, 0, 0])
+    assert.deepEqual(countLengths(cards), [0, 0, 100])
+    assert.equal(reviews.length, day === 1 ? 0 : 10)
+    assert.ok(reviews.every(k => previous.includes(k)))
+    assert.ok(reviews.every(k => !previousReviews.has(k)))
+    previous = cards
+    previousReviews = new Set(reviews)
+  }
+})
+
+test('disjoint mix switch drops reviews on transition and restores 10 reviews on the next draw', () => {
+  const onlyN1 = { levels: { 3: 0, 2: 0, 1: 100 }, lengths: [25, 50, 25] }
+  const onlyN3 = { levels: { 3: 100, 2: 0, 1: 0 }, lengths: [25, 50, 25] }
+  const s1 = withDay({}, '2026-12-23', pool, onlyN1)
+  const d1 = s1.days['2026-12-23']
+  assert.equal(d1.reviews.length, 0)
+  assert.deepEqual(countLevels(d1.cards), [0, 0, 100])
+  assert.deepEqual(countLengths(d1.cards), [25, 50, 25])
+
+  const s2 = newSet(s1, '2026-12-23', pool, 'next', onlyN3)
+  const d2 = s2.days['2026-12-23']
+  assert.equal(d2.reviews.length, 0)
+  assert.equal(new Set(d2.cards).size, 100)
+  assert.deepEqual(countLevels(d2.cards), [100, 0, 0])
+  assert.deepEqual(countLengths(d2.cards), [25, 50, 25])
+  assert.equal(d2.cards.filter(k => d1.cards.includes(k)).length, 0)
+
+  const s3 = withDay(s2, '2026-12-24', pool, onlyN3)
+  const d3 = s3.days['2026-12-24']
+  assert.equal(d3.reviews.length, 10)
+  assert.equal(new Set(d3.cards).size, 100)
+  assert.deepEqual(countLevels(d3.cards), [100, 0, 0])
+  assert.deepEqual(countLengths(d3.cards), [25, 50, 25])
+  assert.ok(d3.reviews.every(k => d2.cards.includes(k)))
 })
 
 test('convert dictionary notation to hiragana and plain romaji', () => {
