@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react'
-import { dayKey, makeEntry, newSet, withDay } from './study.js'
+import { DEFAULT_MIX, dayKey, isValidMix, makeEntry, newSet, normalizeMix, withDay } from './study.js'
 import raw from './data/kanji.json'
 import thai from './data/thai.json'
 import words from './data/words.json'
 
 const generated = import.meta.glob('./data/gemini.json', {eager:true, import:'default'})
 const gemini = generated['./data/gemini.json'] ?? {}
-const pool = words.map(w => w.kanji)
+const pool = words.map(({ kanji, level }) => ({ kanji, level }))
 const characters = Object.fromEntries(raw.map(c => [
   c.kanji, makeEntry(c, thai[c.kanji] || c.meanings[0])
 ]))
@@ -19,14 +19,21 @@ for (const word of words) {
   if (k.length>1) card.parts = [...k].map(char=>characters[char])
   entries[k] = card
 }
-export const translatedCount = pool.filter(k => gemini[k]).length
+export const translatedCount = pool.filter(w => gemini[w.kanji]).length
 export const vocabularyCount = pool.length
 
 const STORAGE_KEY = 'kanji-day.notebook.v1'
-const defaults = { bookmarks:[], days:{}, prefs:{kana:true, romaji:true, thai:true, list:false} }
+const defaults = {
+  bookmarks: [],
+  days: {},
+  prefs: { kana: true, romaji: true, thai: true, list: false, mix: DEFAULT_MIX }
+}
 
 function normalizeBook(saved) {
   const source = saved && typeof saved === 'object' ? saved : defaults
+  const prefs = source.prefs && typeof source.prefs === 'object' && !Array.isArray(source.prefs)
+    ? source.prefs
+    : {}
   // Keep the previously generated decks and remove the old study marks.
   const days = Object.fromEntries(Object.entries(source.days ?? {}).map(([date, {learned, ...deck}]) =>
     [date, deck]
@@ -35,7 +42,7 @@ function normalizeBook(saved) {
     ...defaults,
     ...source,
     bookmarks: Array.isArray(source.bookmarks) ? source.bookmarks : [],
-    prefs: {...defaults.prefs, ...(source.prefs ?? {})},
+    prefs: { ...defaults.prefs, ...prefs, mix: normalizeMix(prefs.mix) },
     days
   }
 }
@@ -45,8 +52,11 @@ function readStored(today) {
   const saved = raw ? JSON.parse(raw) : defaults
   const hadLearned = Object.values(saved?.days ?? {}).some(deck => deck && 'learned' in deck)
   const current = normalizeBook(saved)
-  const book = withDay(current, today, pool)
-  return {book, changed: !raw || hadLearned || book !== current}
+  const book = withDay(current, today, pool, current.prefs.mix)
+  return {
+    book,
+    changed: !raw || hadLearned || !isValidMix(saved?.prefs?.mix) || book !== current
+  }
 }
 
 function openNotebook() {
@@ -56,7 +66,7 @@ function openNotebook() {
     if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(book))
     return { today, book, temporary:false }
   } catch {
-    return { today, book:withDay(defaults,today,pool), temporary:true }
+    return { today, book:withDay(defaults, today, pool, defaults.prefs.mix), temporary:true }
   }
 }
 
@@ -75,7 +85,7 @@ export function useNotebook() {
     if (temporary) {
       setNotebook(current => {
         const date = dayKey()
-        const base = withDay(current.book, date, pool)
+        const base = withDay(current.book, date, pool, current.book.prefs.mix)
         return {...current, today:date, book:update(base, date)}
       })
       return
@@ -89,7 +99,7 @@ export function useNotebook() {
         setNotebook({today:date, book:next, temporary:false})
       } catch {
         setNotebook(current => {
-          const base = withDay(current.book, date, pool)
+          const base = withDay(current.book, date, pool, current.book.prefs.mix)
           return {today:date, book:update(base, date), temporary:true}
         })
       }
@@ -100,14 +110,15 @@ export function useNotebook() {
     function checkDay() {
       if (document.hidden) return
       const date = dayKey()
-      if (date !== today) mutate((b, currentDate) => withDay(b, currentDate, pool))
+      if (date !== today) mutate((b, currentDate) => withDay(b, currentDate, pool, b.prefs.mix))
     }
     function sync(event) {
       if (event.key !== STORAGE_KEY || !event.newValue || temporary) return
       try {
         const date = dayKey()
         const raw = localStorage.getItem(STORAGE_KEY) ?? event.newValue
-        const book = withDay(normalizeBook(JSON.parse(raw)), date, pool)
+        const current = normalizeBook(JSON.parse(raw))
+        const book = withDay(current, date, pool, current.prefs.mix)
         setNotebook({today:date, book, temporary:false})
       } catch {
         // Ignore invalid storage data from outside updates.
@@ -128,8 +139,15 @@ export function useNotebook() {
   const toggleBookmark = k => mutate(b => ({...b, bookmarks:b.bookmarks.includes(k)
     ? b.bookmarks.filter(item => item !== k) : [k,...b.bookmarks]}))
   const togglePref = name => mutate(b => ({...b, prefs:{...b.prefs, [name]:!b.prefs[name]}}))
-  const changeSet = action => mutate((b, date) => newSet(b, date, pool, action))
-  return {...notebook, toggleBookmark, togglePref, changeSet}
+  const changeSet = action => mutate((b, date) => newSet(b, date, pool, action, b.prefs.mix))
+  const saveMix = (nextMix, applyNow = false) => {
+    const clean = normalizeMix(nextMix)
+    mutate((b, date) => {
+      const updated = { ...b, prefs: { ...b.prefs, mix: clean } }
+      return applyNow ? newSet(updated, date, pool, 'reroll', clean) : updated
+    })
+  }
+  return {...notebook, toggleBookmark, togglePref, changeSet, saveMix}
 }
 
 export function dateLabel(day) {
