@@ -15,7 +15,7 @@ function Header({page, settings}) {
   return <header>
     <div className="page-width topbar flex items-center justify-between">
       <a href="#today" aria-label="Kanji Day" className="brand flex items-center">
-        <img src="./cat.svg" width="54" height="51" alt="" />
+        <img src="./capybara.svg" width="54" height="51" alt="" />
         <span>Kanji <em>Day</em></span>
       </a>
       <nav className="flex items-center" aria-label="เมนูหลัก">
