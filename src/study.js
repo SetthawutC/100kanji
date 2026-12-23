@@ -1,10 +1,10 @@
 import { toHiragana, toRomaji } from 'wanakana'
 import preferred from './data/preferred.json' with { type: 'json' }
 
-export const DEFAULT_MIX = { levels: { 3: 35, 2: 35, 1: 30 }, lengths: [25, 50, 25] }
+export const DEFAULT_MIX = { levels: { 4: 15, 3: 30, 2: 35, 1: 20 }, lengths: [25, 50, 25] }
 export const DAILY_MIX = DEFAULT_MIX.lengths
 
-const LEVELS = [3, 2, 1]
+const LEVELS = [4, 3, 2, 1]
 const isPercent = value => Number.isInteger(value) && value >= 0
 
 export function isValidMix(mix) {
@@ -22,6 +22,7 @@ export function normalizeMix(mix) {
   const source = isValidMix(mix) ? mix : DEFAULT_MIX
   return {
     levels: {
+      4: source.levels[4] || 0,
       3: source.levels[3] || 0,
       2: source.levels[2] || 0,
       1: source.levels[1] || 0
@@ -63,11 +64,12 @@ export function decksForDay(day) {
 function allocateGrid(levels, lengths) {
   const L = LEVELS.map(level => levels[level])
   const C = lengths
-  const grid = Array.from({ length: 3 }, () => [0, 0, 0])
-  const rem = Array.from({ length: 3 }, () => [0, 0, 0])
+  const rows = LEVELS.length
+  const grid = Array.from({ length: rows }, () => [0, 0, 0])
+  const rem = Array.from({ length: rows }, () => [0, 0, 0])
   const r = [...L]
   const c = [...C]
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < rows; i++) {
     for (let j = 0; j < 3; j++) {
       const product = L[i] * C[j]
       rem[i][j] = product % 100
@@ -80,7 +82,7 @@ function allocateGrid(levels, lengths) {
   while (r.some(v => v > 0) || c.some(v => v > 0)) {
     let best = -1
     let tied = []
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < rows; i++) {
       for (let j = 0; j < 3; j++) {
         if (r[i] > 0 && c[j] > 0) {
           if (rem[i][j] > best) {
@@ -102,8 +104,9 @@ function allocateGrid(levels, lengths) {
 
 function drawSet(state, pool, mix = DEFAULT_MIX) {
   const activeMix = normalizeMix(mix)
+  const rows = LEVELS.length
   const grid = allocateGrid(activeMix.levels, activeMix.lengths)
-  const buckets = Array.from({ length: 3 }, () => [[], [], []])
+  const buckets = Array.from({ length: rows }, () => [[], [], []])
   const cellOf = new Map()
   for (const word of pool) {
     const i = LEVELS.indexOf(word.level)
@@ -122,11 +125,11 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
   const recent = new Set(history.slice(-21).flatMap(d=>d.cards))
   const seen = new Set(last ? state.seen : [])
 
-  const revCount = Array.from({ length: 3 }, () => [0, 0, 0])
+  const revCount = Array.from({ length: rows }, () => [0, 0, 0])
   const reviews = []
   if (last) {
     const lastReviews = new Set(last.reviews)
-    const cand = Array.from({ length: 3 }, () => [[], [], []])
+    const cand = Array.from({ length: rows }, () => [[], [], []])
     for (const k of yesterday) {
       if (lastReviews.has(k)) continue
       const cell = cellOf.get(k)
@@ -136,7 +139,7 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
     for (let slot = 0; slot < 10; slot++) {
       const eligible = []
       let totalWeight = 0
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < rows; i++) {
         for (let j = 0; j < 3; j++) {
           if (revCount[i][j] < Math.min(cand[i][j].length, grid[i][j])) {
             const weight = grid[i][j] - revCount[i][j]
@@ -155,7 +158,7 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
         pick -= weight
       }
     }
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < rows; i++) {
       for (let j = 0; j < 3; j++) {
         if (revCount[i][j] > 0) {
           reviews.push(...sample(cand[i][j], revCount[i][j]))
@@ -166,7 +169,7 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
 
   const used = new Set(reviews)
   const fresh = []
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < rows; i++) {
     for (let j = 0; j < 3; j++) {
       const quota = grid[i][j] - revCount[i][j]
       if (quota <= 0) continue
