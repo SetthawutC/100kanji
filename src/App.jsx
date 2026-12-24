@@ -192,7 +192,7 @@ export default function App() {
         : <Collection key={page+day+'/'+deckIndex} {...{page,day,deck,notebook}}/>}
     </main>
     <footer className="page-width text-center">
-      ข้อมูลจาก <a href="https://kanjiapi.dev/">KanjiAPI</a> · JMdict และ KANJIDIC © <a href="https://www.edrdg.org/edrdg/licence.html">EDRDG</a>
+      ข้อมูลจาก <a href="https://github.com/AnchorI/jlpt-kanji-dictionary">AnchorI JLPT Kanji Dictionary</a>, <a href="https://github.com/Bluskyo/JLPT_Vocabulary">JLPT Vocabulary</a> และ <a href="https://kanjiapi.dev/">KanjiAPI</a> · JMdict และ KANJIDIC © <a href="https://www.edrdg.org/edrdg/licence.html">EDRDG</a>
     </footer>
     {settings && <SettingsDialog prefs={book.prefs} toggle={togglePref} saveMix={notebook.saveMix} close={()=>setSettings(false)}/>}
   </>

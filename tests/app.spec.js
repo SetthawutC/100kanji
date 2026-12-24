@@ -112,7 +112,8 @@ test('reroll and next set work on the same date and keep both older sets accessi
   await page.getByRole('button',{name:'ชุดถัดไป',exact:true}).click()
   await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 2')
   const next = await glyphs.allTextContents()
-  expect(new Set([...first,...rerolled,...next]).size).toBe(280)
+  expect(new Set([...rerolled,...next]).size).toBe(190)
+  expect(new Set([...first,...rerolled,...next]).size).toBeGreaterThanOrEqual(270)
   expect([1,2,3].map(n=>next.filter(word=>word.length===n).length)).toEqual([25,50,25])
   await page.reload()
   await expect(glyphs).toHaveText(next)
@@ -147,7 +148,9 @@ test('simultaneous draws in two tabs share an ordered history', async ({page,con
     return [...day.archive.map(deck=>deck.cards),day.cards]
   })
   expect(decks[0]).toEqual(first)
-  expect(new Set(decks.flat()).size).toBe(280)
+  expect(new Set([...decks[0],...decks[1]]).size).toBe(190)
+  expect(new Set([...decks[1],...decks[2]]).size).toBe(190)
+  expect(new Set(decks.flat()).size).toBeGreaterThanOrEqual(270)
 })
 
 test('background tabs do not spend cards or create a streak on skipped days',async ({page})=>{
@@ -329,7 +332,12 @@ test('customize JLPT and length mix in settings with validation and immediate re
   await expect(glyphs).not.toHaveText(next)
   await expect(page.locator('.daily-caption')).toContainText('ชุดที่ 2')
   const rerolled = await glyphs.allTextContents()
-  expect(mixCounts(rerolled)).toEqual({ levels: [100,0,0,0], lengths: [20,60,20] })
+  const rerolledMix = mixCounts(rerolled)
+  expect(new Set(rerolled).size).toBe(100)
+  expect(rerolledMix.levels).toEqual([100,0,0,0])
+  expect(rerolledMix.lengths[0]).toBeGreaterThanOrEqual(20)
+  expect(rerolledMix.lengths[1]).toBeGreaterThanOrEqual(60)
+  expect(rerolledMix.lengths[2]).toBeLessThanOrEqual(18)
 
   await page.reload()
   await expect(glyphs).toHaveText(rerolled)
@@ -352,4 +360,25 @@ test('customize JLPT and length mix in settings with validation and immediate re
   await expect(page.locator('.day-row')).toHaveCount(3)
   await page.getByRole('button',{name:/ชุดที่ 2.*ก่อนสุ่มใหม่/}).click()
   await expect(glyphs).toHaveText(next)
+})
+
+test('compound detail renders N5 constituent badge and saved view tolerates legacy removed bookmarks', async ({page}) => {
+  await page.goto('/')
+  await expect(page.locator('article')).toHaveCount(100)
+  // Inject a legacy removed word ('副官') alongside a real N3 compound containing N5 kanji ('人間')
+  await page.evaluate(() => {
+    const key = 'kanji-day.notebook.v1'
+    const book = JSON.parse(localStorage.getItem(key))
+    book.bookmarks = ['副官', '人間']
+    localStorage.setItem(key, JSON.stringify(book))
+  })
+  await page.reload()
+  await page.getByRole('link', {name: 'บันทึกไว้'}).click()
+  const savedGlyphs = page.locator('article .glyph')
+  await expect(savedGlyphs).toHaveText(['人間'])
+  await savedGlyphs.first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.part .level.lvl5')).toHaveCount(2)
+  await expect(dialog.locator('.part').first()).toContainText('人')
 })

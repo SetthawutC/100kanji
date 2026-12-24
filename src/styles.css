@@ -77,6 +77,7 @@ h1,h2 {font-family:var(--font-hand);font-weight:700}
 .banner-actions .secondary:hover {background:#dceeff}
 .toolbar {margin:26px 0 19px;gap:16px}
 .filters {gap:10px}
+.lvl5 {--tint:#e8f7f5;--text:#0f6b63;--dot:#14b8a6}
 .lvl4 {--tint:#fff3d6;--text:#9a5b00;--dot:#f5a623}
 .lvl3 {--tint:#def8ed;--text:#087655;--dot:#25b78b}
 .lvl2 {--tint:#deefff;--text:#1a65be;--dot:#4699f9}

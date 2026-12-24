@@ -4,7 +4,7 @@ import { translatedCount, vocabularyCount } from './notebook.js'
 import { DEFAULT_MIX, isValidMix } from './study.js'
 
 export function Level({n}) {
-  return <span className={'level lvl'+n} title="ระดับของคันจิที่ยากที่สุดในคำ">N{n}</span>
+  return <span className={'level lvl'+n} title="ระดับ JLPT">N{n}</span>
 }
 
 export function BookmarkButton({kanji,saved,toggle}) {
@@ -161,7 +161,7 @@ export function SettingsDialog({prefs,toggle,saveMix,close}) {
       <p>ชุดละ 100 คำ · N4 {active.levels[4]} / N3 {active.levels[3]} / N2 {active.levels[2]} / N1 {active.levels[1]}</p>
       <p>คันจิ 1 ตัว {active.lengths[0]} คำ, 2 ตัว {active.lengths[1]} คำ และ 3 ตัว {active.lengths[2]} คำ</p>
       <p className="flex gap-1.5 items-center"><RotateCcw size={15}/> คำทบทวนจากชุดก่อนหน้า 10 คำ</p>
-      <p>ระดับอิงจากคันจิที่ยากที่สุดในแต่ละคำ</p>
+      <p>ระดับคำศัพท์อิงตามมาตรฐาน JLPT N4–N1</p>
       <p className="mt-2">{translatedCount
         ? 'คำแปลจาก Gemini '+translatedCount.toLocaleString('th-TH')+' / '+vocabularyCount.toLocaleString('th-TH')+' คำ'
         : 'คำแปลไทยพร้อมใช้งานครบ '+vocabularyCount.toLocaleString('th-TH')+' คำ'}</p>
