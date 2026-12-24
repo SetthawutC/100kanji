@@ -102,10 +102,53 @@ function allocateGrid(levels, lengths) {
   return grid
 }
 
+function clampGridToCapacity(grid, buckets) {
+  const rows = grid.length
+  const eff = grid.map((row, i) => row.map((v, j) => Math.min(v, buckets[i][j].length)))
+  let crossRowShortfall = 0
+  for (let i = 0; i < rows; i++) {
+    let shortfall = grid[i].reduce((s, v) => s + v, 0) - eff[i].reduce((s, v) => s + v, 0)
+    while (shortfall > 0) {
+      let bestJ = -1
+      let bestCap = 0
+      for (let j = 0; j < 3; j++) {
+        const cap = buckets[i][j].length - eff[i][j]
+        if (cap > bestCap) {
+          bestCap = cap
+          bestJ = j
+        }
+      }
+      if (bestJ < 0) {
+        crossRowShortfall += shortfall
+        break
+      }
+      eff[i][bestJ]++
+      shortfall--
+    }
+  }
+  while (crossRowShortfall > 0) {
+    let bestCell = null
+    let bestCap = 0
+    for (let i = 0; i < rows; i++) {
+      for (let j = 0; j < 3; j++) {
+        const cap = buckets[i][j].length - eff[i][j]
+        if (cap > bestCap) {
+          bestCap = cap
+          bestCell = [i, j]
+        }
+      }
+    }
+    if (!bestCell) throw new Error('Insufficient vocabulary for the daily mix')
+    eff[bestCell[0]][bestCell[1]]++
+    crossRowShortfall--
+  }
+  return eff
+}
+
 function drawSet(state, pool, mix = DEFAULT_MIX) {
   const activeMix = normalizeMix(mix)
   const rows = LEVELS.length
-  const grid = allocateGrid(activeMix.levels, activeMix.lengths)
+  const rawGrid = allocateGrid(activeMix.levels, activeMix.lengths)
   const buckets = Array.from({ length: rows }, () => [[], [], []])
   const cellOf = new Map()
   for (const word of pool) {
@@ -115,6 +158,7 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
     buckets[i][j].push(word.kanji)
     cellOf.set(word.kanji, [i, j])
   }
+  const grid = clampGridToCapacity(rawGrid, buckets)
 
   const history = Object.values(state.days ?? {})
     .flatMap(decksForDay)
@@ -130,13 +174,29 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
   if (last) {
     const lastReviews = new Set(last.reviews)
     const cand = Array.from({ length: rows }, () => [[], [], []])
+    const yesterdayInCell = Array.from({ length: rows }, () => [0, 0, 0])
     for (const k of yesterday) {
-      if (lastReviews.has(k)) continue
       const cell = cellOf.get(k)
       if (!cell) continue
+      yesterdayInCell[cell[0]][cell[1]]++
+      if (lastReviews.has(k)) continue
       cand[cell[0]][cell[1]].push(k)
     }
-    for (let slot = 0; slot < 10; slot++) {
+    let slotsLeft = 10
+    // Reserve review slots for tight cells whose non-yesterday pool is smaller than grid[i][j],
+    // preserving exact 2D counts without unbadged yesterday repeats.
+    for (let i = 0; i < rows && slotsLeft > 0; i++) {
+      for (let j = 0; j < 3 && slotsLeft > 0; j++) {
+        const nonYesterday = buckets[i][j].length - yesterdayInCell[i][j]
+        const deficit = grid[i][j] - nonYesterday
+        if (deficit > 0) {
+          const cap = Math.min(deficit, cand[i][j].length, grid[i][j], slotsLeft)
+          revCount[i][j] += cap
+          slotsLeft -= cap
+        }
+      }
+    }
+    for (let slot = 0; slot < slotsLeft; slot++) {
       const eligible = []
       let totalWeight = 0
       for (let i = 0; i < rows; i++) {
@@ -169,40 +229,59 @@ function drawSet(state, pool, mix = DEFAULT_MIX) {
 
   const used = new Set(reviews)
   const fresh = []
+  const pickFromGroup = (group, need, allowYesterday) => {
+    const picked = []
+    const take = candidates => {
+      const rem = need - picked.length
+      if (rem <= 0 || !candidates.length) return
+      picked.push(...sample(candidates, Math.min(rem, candidates.length)))
+    }
+    const chosen = () => new Set([...used, ...picked])
+    take(group.filter(k => !used.has(k) && !seen.has(k) && !recent.has(k) && !yesterday.has(k)))
+    if (picked.length < need) {
+      for (const k of group) seen.delete(k)
+      const c = chosen()
+      take(group.filter(k => !c.has(k) && !yesterday.has(k) && !recent.has(k)))
+    }
+    if (picked.length < need) {
+      const c = chosen()
+      take(group.filter(k => !c.has(k) && !yesterday.has(k)))
+    }
+    if (allowYesterday && picked.length < need) {
+      const c = chosen()
+      take(group.filter(k => !c.has(k)))
+    }
+    for (const k of picked) {
+      seen.add(k)
+      used.add(k)
+      fresh.push(k)
+    }
+    return picked.length
+  }
+
+  const rowShortfall = Array(rows).fill(0)
   for (let i = 0; i < rows; i++) {
     for (let j = 0; j < 3; j++) {
       const quota = grid[i][j] - revCount[i][j]
       if (quota <= 0) continue
-      const group = buckets[i][j]
-      const picked = []
-      const pickFrom = candidates => {
-        const need = quota - picked.length
-        if (need <= 0 || !candidates.length) return
-        picked.push(...sample(candidates, Math.min(need, candidates.length)))
-      }
-      pickFrom(group.filter(k => !seen.has(k) && !recent.has(k) && !yesterday.has(k)))
-      if (picked.length < quota) {
-        // Start a new cycle for this cell only after exhausting unseen words.
-        for (const k of group) seen.delete(k)
-        const chosen = new Set([...used, ...picked])
-        pickFrom(group.filter(k => !chosen.has(k) && !yesterday.has(k) && !recent.has(k)))
-      }
-      if (picked.length < quota) {
-        const chosen = new Set([...used, ...picked])
-        pickFrom(group.filter(k => !chosen.has(k) && !yesterday.has(k)))
-      }
-      if (picked.length < quota) {
-        const chosen = new Set([...used, ...picked])
-        pickFrom(group.filter(k => !chosen.has(k)))
-      }
-      if (picked.length < quota) {
-        throw new Error('Insufficient vocabulary for the daily mix')
-      }
-      for (const k of picked) {
-        seen.add(k)
-        used.add(k)
-        fresh.push(k)
-      }
+      const got = pickFromGroup(buckets[i][j], quota, false)
+      rowShortfall[i] += quota - got
+    }
+  }
+  for (let i = 0; i < rows; i++) {
+    if (rowShortfall[i] <= 0) continue
+    const rowPool = [...buckets[i][0], ...buckets[i][1], ...buckets[i][2]]
+    rowShortfall[i] -= pickFromGroup(rowPool, rowShortfall[i], false)
+    if (rowShortfall[i] > 0) {
+      rowShortfall[i] -= pickFromGroup(rowPool, rowShortfall[i], true)
+    }
+  }
+  const totalShortfall = rowShortfall.reduce((s, v) => s + v, 0)
+  if (totalShortfall > 0) {
+    const allPool = buckets.flat(2)
+    const filled = pickFromGroup(allPool, totalShortfall, true)
+    if (filled < totalShortfall) {
+      throw new Error('Insufficient vocabulary for the daily mix')
     }
   }
 
